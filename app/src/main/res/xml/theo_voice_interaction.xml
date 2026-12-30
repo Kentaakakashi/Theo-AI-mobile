@@ -2,5 +2,5 @@
 <voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:sessionService="com.example.service.TheoVoiceInteractionSessionService"
     android:recognitionService="com.example.service.TheoRecognitionService"
-    android:supportsAssist="false"
+    android:supportsAssist="true"
     android:supportsLocalInteraction="false" />

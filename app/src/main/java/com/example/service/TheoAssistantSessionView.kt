@@ -64,6 +64,11 @@ class TheoAssistantSessionView(
   private val sendButton = TextView(context)
   private var speechRecognizer: SpeechRecognizer? = null
   private var pendingActionTag: String? = null
+  private var voiceModeActive = false
+  private var recognizerActive = false
+  private var automaticRetryCount = 0
+  private var lastRenderedAssistantState: AssistantState? = null
+  private var autoListenRunnable: Runnable? = null
 
   init {
     orientation = VERTICAL
@@ -72,8 +77,10 @@ class TheoAssistantSessionView(
       GradientDrawable.Orientation.TOP_BOTTOM,
       intArrayOf(Color.rgb(18, 25, 42), Color.rgb(8, 12, 23))
     ).apply {
-      cornerRadius = dp(26).toFloat()
-      setStroke(dp(1), Color.argb(48, 190, 215, 255))
+      val top = dp(28).toFloat()
+      val bottom = dp(18).toFloat()
+      setCornerRadii(floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom))
+      setStroke(dp(1), Color.argb(58, 190, 215, 255))
     }
 
     val header = LinearLayout(context).apply {
@@ -108,16 +115,27 @@ class TheoAssistantSessionView(
 
     statusLabel.text = "Ready. Say what you need, or type below."
     statusLabel.textSize = 12f
-    statusLabel.setTextColor(Color.rgb(170, 190, 220))
-    statusLabel.setPadding(0, dp(12), 0, dp(9))
-    addView(statusLabel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    statusLabel.setTextColor(Color.rgb(201, 218, 241))
+    statusLabel.setPadding(dp(12), dp(8), dp(12), dp(8))
+    statusLabel.background = GradientDrawable().apply {
+      cornerRadius = dp(16).toFloat()
+      setColor(Color.argb(28, 180, 210, 255))
+      setStroke(dp(1), Color.argb(30, 180, 210, 255))
+    }
+    addView(
+      statusLabel,
+      LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+        topMargin = dp(12)
+        bottomMargin = dp(8)
+      }
+    )
 
     transcriptScroll.isFillViewport = true
     transcriptScroll.isVerticalScrollBarEnabled = false
     transcriptScroll.addView(transcript)
     addView(
       transcriptScroll,
-      LayoutParams(LayoutParams.MATCH_PARENT, dp(220), 1f)
+      LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
     )
 
     addView(actionPanel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -133,7 +151,16 @@ class TheoAssistantSessionView(
     micButton.textSize = 18f
     micButton.gravity = Gravity.CENTER
     micButton.setTextColor(Color.WHITE)
-    micButton.setOnClickListener { startVoiceInput() }
+    micButton.setOnClickListener {
+      if (recognizerActive) {
+        voiceModeActive = false
+        stopListening()
+        statusLabel.text = "Voice paused. Tap the microphone when you're ready."
+      } else {
+        voiceModeActive = true
+        startVoiceInput()
+      }
+    }
     composer.addView(micButton, LayoutParams(dp(42), dp(42)))
 
     input.hint = "Message Theo…"
@@ -214,6 +241,20 @@ class TheoAssistantSessionView(
   }
 
   fun renderState(state: TheoUiState) {
+    val previousState = lastRenderedAssistantState
+    lastRenderedAssistantState = state.assistantState
+    when {
+      !voiceModeActive -> cancelAutoListen()
+      state.assistantState == AssistantState.THINKING ||
+        state.assistantState == AssistantState.SPEAKING -> cancelAutoListen()
+      state.assistantState == AssistantState.IDLE &&
+        (previousState == AssistantState.THINKING || previousState == AssistantState.SPEAKING) -> {
+        // Give Android TTS time to start. If speech begins, the SPEAKING transition
+        // cancels this timer and a shorter timer is scheduled when speech completes.
+        scheduleAutoListen(if (previousState == AssistantState.SPEAKING) 550L else 2_000L)
+      }
+    }
+
     statusLabel.text = when (state.assistantState) {
       AssistantState.LISTENING -> "Listening…"
       AssistantState.THINKING -> state.currentThinkingStep.ifBlank { "Theo is thinking…" }
@@ -277,7 +318,7 @@ class TheoAssistantSessionView(
     transcriptScroll.visibility = VISIBLE
     composer.visibility = VISIBLE
     actionPanel.visibility = GONE
-    statusLabel.text = "Ready. Say what you need, or type below."
+    if (!recognizerActive) statusLabel.text = "Ready · say what you need or type below."
   }
 
   /**
@@ -286,23 +327,60 @@ class TheoAssistantSessionView(
    * microphone access. This is not an always-on hotword listener.
    */
   fun startVoiceInputForAssistantGesture() {
+    voiceModeActive = true
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
       PackageManager.PERMISSION_GRANTED
     ) {
       startVoiceInput()
     } else {
-      statusLabel.text = "Ready. Grant microphone access in Theo Settings to speak immediately; typing still works."
+      statusLabel.text = "Microphone permission is needed for voice. You can still type below."
     }
   }
 
+  /** Stop the current capture and prevent an automatic restart while the assistant is hidden. */
+  fun pauseVoiceInput() {
+    voiceModeActive = false
+    cancelAutoListen()
+    stopListening()
+  }
+
   fun stopListening() {
-    runCatching { speechRecognizer?.stopListening() }
+    cancelAutoListen()
+    recognizerActive = false
+    updateMicButton()
+    runCatching { speechRecognizer?.cancel() }
   }
 
   fun destroy() {
-    runCatching { speechRecognizer?.cancel() }
+    pauseVoiceInput()
     runCatching { speechRecognizer?.destroy() }
     speechRecognizer = null
+  }
+
+  private fun updateMicButton() {
+    micButton.text = if (recognizerActive) "■" else "🎙"
+    micButton.contentDescription = if (recognizerActive) "Stop voice input" else "Start voice input"
+    micButton.setTextColor(if (recognizerActive) Color.rgb(255, 187, 187) else Color.WHITE)
+  }
+
+  private fun cancelAutoListen() {
+    autoListenRunnable?.let(::removeCallbacks)
+    autoListenRunnable = null
+  }
+
+  private fun scheduleAutoListen(delayMs: Long) {
+    cancelAutoListen()
+    val next = Runnable {
+      autoListenRunnable = null
+      if (voiceModeActive &&
+        lastRenderedAssistantState == AssistantState.IDLE &&
+        !recognizerActive
+      ) {
+        startVoiceInput()
+      }
+    }
+    autoListenRunnable = next
+    postDelayed(next, delayMs)
   }
 
   private fun setAccountGate(message: String, showButton: Boolean) {
@@ -324,9 +402,58 @@ class TheoAssistantSessionView(
 
   private fun showWelcome() {
     transcript.removeAllViews()
-    transcript.addView(
-      label("Hey. I'm Theo. Open an app, ask a question, or give me a task.", 14f, Color.rgb(220, 232, 250), false)
+    val welcome = LinearLayout(context).apply {
+      orientation = VERTICAL
+      gravity = Gravity.CENTER
+      setPadding(dp(8), dp(18), dp(8), dp(18))
+    }
+    val mark = TextView(context).apply {
+      text = "✦"
+      textSize = 34f
+      gravity = Gravity.CENTER
+      setTextColor(Color.rgb(186, 218, 255))
+    }
+    welcome.addView(mark, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    welcome.addView(
+      label("What can I do for you?", 21f, Color.rgb(239, 245, 255), true).apply {
+        gravity = Gravity.CENTER
+      },
+      LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+        topMargin = dp(6)
+      }
     )
+    welcome.addView(
+      label("Speak naturally. I can open apps, help with your phone, or answer questions.", 12f, Color.rgb(155, 176, 207), false).apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(12), dp(7), dp(12), dp(12))
+      },
+      LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+    )
+
+    val firstRow = LinearLayout(context).apply {
+      orientation = HORIZONTAL
+      gravity = Gravity.CENTER
+    }
+    firstRow.addView(
+      actionText("Open Discord", Color.rgb(225, 238, 255), Color.argb(42, 160, 197, 245)) {
+        onSendMessage("Can you open Discord for me?")
+      },
+      LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(5) }
+    )
+    firstRow.addView(
+      actionText("Open last app", Color.rgb(225, 238, 255), Color.argb(42, 160, 197, 245)) {
+        onSendMessage("Open the last app I was using")
+      },
+      LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(5) }
+    )
+    welcome.addView(firstRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    welcome.addView(
+      actionText("What's on my screen?", Color.rgb(225, 238, 255), Color.argb(28, 160, 197, 245)) {
+        onSendMessage("What's on my screen?")
+      },
+      LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply { topMargin = dp(8) }
+    )
+    transcript.addView(welcome, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
   }
 
   private fun submitInput() {
@@ -338,6 +465,7 @@ class TheoAssistantSessionView(
   }
 
   private fun startVoiceInput() {
+    if (recognizerActive) return
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
       statusLabel.text = "Microphone permission is needed. Open Theo's app settings to enable it."
       val settingsIntent = Intent(
@@ -357,42 +485,73 @@ class TheoAssistantSessionView(
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).also { recognizer ->
           recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: android.os.Bundle?) {
-              statusLabel.text = "Listening. Speak your command."
+              recognizerActive = true
+              updateMicButton()
+              statusLabel.text = "Listening · take your time."
             }
             override fun onBeginningOfSpeech() {
+              recognizerActive = true
+              updateMicButton()
               statusLabel.text = "Hearing you…"
             }
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() {
-              statusLabel.text = "Processing voice input…"
+              statusLabel.text = "Got it · processing…"
             }
             override fun onError(error: Int) {
+              val wasActive = recognizerActive
+              recognizerActive = false
+              updateMicButton()
+              if (error == SpeechRecognizer.ERROR_CLIENT && !wasActive) return
+
+              val partialText = input.text?.toString()?.trim().orEmpty()
+              if (voiceModeActive &&
+                partialText.isBlank() &&
+                (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
+                automaticRetryCount < 1
+              ) {
+                automaticRetryCount += 1
+                statusLabel.text = "Didn't catch that · listening again…"
+                postDelayed({ if (voiceModeActive) startVoiceInput() }, 450L)
+                return
+              }
+
               statusLabel.text = when (error) {
-                SpeechRecognizer.ERROR_AUDIO -> "Microphone audio error."
+                SpeechRecognizer.ERROR_AUDIO -> "Microphone audio error. Check the mic and try again."
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission was not granted."
-                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech provider network unavailable."
-                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't catch that. Tap the mic and try again."
+                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech provider network unavailable. Check your connection."
+                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I didn't catch enough. You can edit the text or tap the mic to retry."
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech service is busy. Try the mic again in a moment."
+                SpeechRecognizer.ERROR_SERVER -> "Speech provider returned an error. Try again."
                 else -> "Voice input failed. You can type instead."
               }
             }
             override fun onResults(results: android.os.Bundle?) {
+              recognizerActive = false
+              updateMicButton()
+              automaticRetryCount = 0
               val spokenText = results
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
                 .orEmpty()
               if (spokenText.isNotBlank()) {
                 input.setText(spokenText)
+                input.setSelection(input.text.length)
                 submitInput()
               } else {
-                statusLabel.text = "No words were recognized. Try again or type instead."
+                statusLabel.text = "No words were recognized. Tap the mic to try again."
               }
             }
             override fun onPartialResults(partialResults: android.os.Bundle?) {
               val partial = partialResults
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
-              if (!partial.isNullOrBlank()) statusLabel.text = partial
+              if (!partial.isNullOrBlank()) {
+                input.setText(partial)
+                input.setSelection(input.text.length)
+                statusLabel.text = "Hearing you…"
+              }
             }
             override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
           })
@@ -403,6 +562,10 @@ class TheoAssistantSessionView(
         putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        // Ask compatible recognizers to tolerate natural pauses. Some OEM speech
+        // providers ignore these hints, but they do not shorten the listening window.
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2_200)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4_500)
         putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Theo")
       }
       speechRecognizer?.startListening(intent)

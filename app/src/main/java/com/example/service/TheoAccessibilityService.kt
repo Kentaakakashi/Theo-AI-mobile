@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -49,6 +50,21 @@ class TheoAccessibilityService : AccessibilityService() {
     @Volatile var overlayPauseToggleHandler: (() -> Boolean)? = null
     @Volatile var overlayChatHandler: ((String) -> Boolean)? = null
 
+    /**
+     * Returns the last launchable app observed before Theo was brought to the foreground.
+     * Only the package name is stored; accessibility event text and screen contents are not.
+     */
+    fun getLastUsedAppPackageName(context: Context): String? {
+      val stored = context.getSharedPreferences("theo_prefs", Context.MODE_PRIVATE)
+        .getString("last_used_external_app_package", null)
+        ?.trim()
+        ?.takeIf { it.isNotBlank() && it != context.packageName }
+        ?: return null
+      return stored.takeIf {
+        runCatching { context.packageManager.getLaunchIntentForPackage(it) != null }.getOrDefault(false)
+      }
+    }
+
     fun isEnabled(context: Context): Boolean {
       val expected = ComponentName(context, TheoAccessibilityService::class.java).flattenToString()
       val enabled = Settings.Secure.getString(
@@ -64,6 +80,14 @@ class TheoAccessibilityService : AccessibilityService() {
   // A counter only: accessibility event text is never retained. It lets the action loop wait
   // for UI changes instead of sleeping for a fixed delay after every tap.
   private val screenRevision = AtomicLong(0L)
+  private val homePackages: Set<String> by lazy {
+    runCatching {
+      packageManager.queryIntentActivities(
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+        0
+      ).map { it.activityInfo.packageName }.toSet()
+    }.getOrDefault(emptySet())
+  }
 
   fun currentScreenRevision(): Long = screenRevision.get()
 
@@ -503,6 +527,19 @@ class TheoAccessibilityService : AccessibilityService() {
     if (event == null) return
     val eventPackage = event.packageName?.toString().orEmpty()
     if (eventPackage == packageName) return
+
+    if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+      eventPackage.isNotBlank() &&
+      eventPackage !in homePackages &&
+      runCatching { packageManager.getLaunchIntentForPackage(eventPackage) != null }.getOrDefault(false)
+    ) {
+      // Keep only a package identifier for the most recently foregrounded launchable app.
+      // System UI, launchers, Theo itself, and non-launchable overlays are ignored.
+      getSharedPreferences("theo_prefs", Context.MODE_PRIVATE).edit()
+        .putString("last_used_external_app_package", eventPackage)
+        .apply()
+    }
+
     when (event.eventType) {
       AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
       AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,

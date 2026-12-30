@@ -81,6 +81,23 @@ data class TheoUiState(
 
 class TheoViewModel(application: Application) : AndroidViewModel(application) {
 
+  companion object {
+    @Volatile
+    private var sharedInstance: TheoViewModel? = null
+
+    /**
+     * One process-scoped runtime is shared by MainActivity and Android's assistant
+     * session. This prevents duplicate engines and duplicate global accessibility
+     * callbacks when the assistant is invoked over another app.
+     */
+    fun getShared(application: Application): TheoViewModel =
+      sharedInstance ?: synchronized(this) {
+        sharedInstance ?: TheoViewModel(application.applicationContext as Application)
+          .also { sharedInstance = it }
+      }
+  }
+
+
   private val database = TheoDatabase.getDatabase(application)
   private val dao = database.theoDao()
   private val localQwenRuntime = LocalQwenRuntime(application)

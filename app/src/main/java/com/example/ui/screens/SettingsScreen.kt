@@ -173,7 +173,7 @@ fun SettingsScreen(
                 fontWeight = FontWeight.SemiBold
               )
               Text(
-                text = "The mic only starts after you tap it. No always-listening wake word is enabled in this build.",
+                text = "Voice capture starts only after you invoke Theo or tap the mic. No always-listening wake word is enabled.",
                 color = TheoTextSecondary,
                 fontSize = 10.sp,
                 lineHeight = 14.sp

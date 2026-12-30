@@ -70,6 +70,10 @@ import com.example.viewmodel.TheoUiState
 @Composable
 fun SettingsScreen(
   uiState: TheoUiState,
+  isDefaultAssistant: Boolean,
+  hasMicrophonePermission: Boolean,
+  onSetDefaultAssistant: () -> Unit,
+  onRequestMicrophonePermission: () -> Unit,
   onSaveSettings: (AiModelType, AnimationIntensity, String, String) -> Unit,
   onTestQwen: () -> Unit,
   onTestGemini: () -> Unit,
@@ -125,6 +129,68 @@ fun SettingsScreen(
       )
 
       Spacer(modifier = Modifier.height(16.dp))
+
+      SettingsSectionHeader(icon = LucideR.drawable.lucide_ic_sparkles, title = "System assistant")
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(12.dp))
+          .liquidGlassSurface(RoundedCornerShape(12.dp), tint = TheoSurfaceGlass, gloss = 0.14f)
+          .border(1.dp, if (isDefaultAssistant) TheoCyan.copy(alpha = 0.45f) else TheoSurfaceBorderSubtle, RoundedCornerShape(12.dp))
+          .padding(14.dp)
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+          Text(
+            text = if (isDefaultAssistant) "THEO IS YOUR DEFAULT ASSISTANT" else "Use Theo outside the app",
+            color = if (isDefaultAssistant) TheoOnlineGreen else TheoTextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
+          )
+          Text(
+            text = "Set Theo as Android's digital assistant to open its compact chat panel from the system assistant gesture. Whether long-pressing the power button launches that gesture is controlled by OriginOS.",
+            color = TheoTextSecondary,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+          )
+          Button(
+            onClick = onSetDefaultAssistant,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = if (isDefaultAssistant) TheoSurfaceCard else TheoCyan)
+          ) {
+            Text(
+              if (isDefaultAssistant) "Manage default assistant" else "Make Theo my default assistant",
+              color = if (isDefaultAssistant) TheoCyan else TheoDarkBackground,
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.sp
+            )
+          }
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (hasMicrophonePermission) "Microphone permission granted" else "Voice input permission needed",
+                color = if (hasMicrophonePermission) TheoOnlineGreen else TheoWarningAmber,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+              )
+              Text(
+                text = "Voice capture starts only after you invoke Theo or tap the mic. No always-listening wake word is enabled.",
+                color = TheoTextSecondary,
+                fontSize = 10.sp,
+                lineHeight = 14.sp
+              )
+            }
+            Button(
+              onClick = onRequestMicrophonePermission,
+              enabled = !hasMicrophonePermission,
+              colors = ButtonDefaults.buttonColors(containerColor = TheoSurfaceCard)
+            ) {
+              Text(if (hasMicrophonePermission) "Granted" else "Allow", color = TheoCyan, fontSize = 11.sp)
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(20.dp))
 
       // Section 1: Model Selection
       SettingsSectionHeader(icon = LucideR.drawable.lucide_ic_cloud, title = "AI model")

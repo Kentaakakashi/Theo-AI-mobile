@@ -6,7 +6,20 @@ package com.example.service
  */
 internal object ActionIntentParser {
   fun parse(input: String): String? {
-    val trimmed = input.trim().trimEnd('.', '!', '?')
+    val raw = input.trim().trimEnd('.', '!', '?')
+    // Normalize common conversational wrappers before matching device intents.
+    // "Can you open Discord for me?" should be an app action, not a free-form chat prompt.
+    val trimmed = raw
+      .replace(
+        Regex("""^(?:hey\s+)?(?:theo[, ]+)?(?:(?:can|could|would)\s+you\s+|(?:i want you to|i need you to)\s+)?(?:please\s+)?""", RegexOption.IGNORE_CASE),
+        ""
+      )
+      .replace(
+        Regex("""\s+(?:for me|please|now)(?:\s+(?:for me|please|now))*$""", RegexOption.IGNORE_CASE),
+        ""
+      )
+      .trim()
+      .ifBlank { raw }
     if (trimmed.isBlank()) return null
     val flags = RegexOption.IGNORE_CASE
 
@@ -60,6 +73,14 @@ internal object ActionIntentParser {
       match("^(please\\s+)?(?:(?:open|launch|show|check|get)\\s+(?:the\\s+|my\\s+)?)?(?:battery\\s+(?:stats|statistics|settings)|battery and system diagnostics)$") != null -> return "battery"
       match("^(please\\s+)?(?:open|launch|show)\\s+(?:the\\s+)?display(?:\\s+settings)?$") != null -> return "display"
     }
+
+    // Use the app package observed before Theo was invoked; Android's recent-task
+    // enumeration is restricted for ordinary apps, so this is recorded from user-visible
+    // accessibility window transitions instead of pretending Termux/ADB is required.
+    val lastApp = match(
+      """^(?:open|reopen|launch|switch back to|go back to|return to)\s+(?:(?:the|my)\s+)?(?:last|previous|most recent)\s+app(?:\s+(?:i was using|i used|you opened|from before))?$"""
+    )
+    if (lastApp != null) return "app:last app"
 
     val order = match("^(?:please\\s+)?(?:order|buy|get\\s+me|place\\s+an\\s+order\\s+for|make\\s+(?:me\\s+)?an\\s+order\\s+for)\\s+(.+)$")
     if (order != null) {

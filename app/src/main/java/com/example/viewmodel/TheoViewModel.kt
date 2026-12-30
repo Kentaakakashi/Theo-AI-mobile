@@ -81,6 +81,23 @@ data class TheoUiState(
 
 class TheoViewModel(application: Application) : AndroidViewModel(application) {
 
+  companion object {
+    @Volatile
+    private var sharedInstance: TheoViewModel? = null
+
+    /**
+     * One process-scoped runtime is shared by MainActivity and Android's assistant
+     * session. This prevents duplicate engines and duplicate global accessibility
+     * callbacks when the assistant is invoked over another app.
+     */
+    fun getShared(application: Application): TheoViewModel =
+      sharedInstance ?: synchronized(this) {
+        sharedInstance ?: TheoViewModel(application)
+          .also { sharedInstance = it }
+      }
+  }
+
+
   private val database = TheoDatabase.getDatabase(application)
   private val dao = database.theoDao()
   private val localQwenRuntime = LocalQwenRuntime(application)
@@ -651,6 +668,35 @@ class TheoViewModel(application: Application) : AndroidViewModel(application) {
       appendMessageAsync("Theo couldn't identify an app name in that request.")
       return
     }
+
+    if (requestedName.equals("last app", ignoreCase = true) ||
+      requestedName.equals("previous app", ignoreCase = true) ||
+      requestedName.equals("last-used", ignoreCase = true)
+    ) {
+      val application = getApplication<Application>()
+      val lastPackage = TheoAccessibilityService.getLastUsedAppPackageName(application)
+      if (lastPackage == null) {
+        appendMessageAsync(
+          "I don't have a recent app recorded yet. Enable Theo Screen Automation once so Android can tell me which launchable app was in the foreground. I store only its package name; no Termux or ADB is needed.",
+          actionTag = if (TheoAccessibilityService.isEnabled(application)) null else "setup:accessibility"
+        )
+        return
+      }
+      val appInfo = runCatching { application.packageManager.getApplicationInfo(lastPackage, 0) }.getOrNull()
+      val launchIntent = runCatching { application.packageManager.getLaunchIntentForPackage(lastPackage) }.getOrNull()
+      if (appInfo == null || launchIntent == null) {
+        appendMessageAsync("The last app I recorded is no longer launchable. Open it once again, then ask me to reopen the last app.")
+        return
+      }
+      val label = application.packageManager.getApplicationLabel(appInfo).toString()
+      launchChosenApp(
+        DeviceActionHandler.InstalledAppMatch(label, lastPackage),
+        task = null,
+        sensitiveAuthorized = false
+      )
+      return
+    }
+
     val candidates = DeviceActionHandler.findInstalledApps(getApplication(), requestedName)
     if (candidates.isEmpty()) {
       appendMessageAsync("No installed launchable app matched \"$requestedName\". Theo did not open a different app.")
@@ -1755,6 +1801,9 @@ class TheoViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   override fun onCleared() {
+    synchronized(TheoViewModel::class.java) {
+      if (sharedInstance === this) sharedInstance = null
+    }
     if (com.example.service.TheoAutomationForegroundService.onStopRequested != null) {
       com.example.service.TheoAutomationForegroundService.onStopRequested = null
     }

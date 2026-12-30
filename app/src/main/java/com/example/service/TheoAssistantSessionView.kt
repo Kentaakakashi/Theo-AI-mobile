@@ -280,6 +280,21 @@ class TheoAssistantSessionView(
     statusLabel.text = "Ready. Say what you need, or type below."
   }
 
+  /**
+   * A deliberate Android assistant gesture is an explicit user invocation, so start
+   * the normal one-shot speech recognizer immediately when the user has granted
+   * microphone access. This is not an always-on hotword listener.
+   */
+  fun startVoiceInputForAssistantGesture() {
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+      PackageManager.PERMISSION_GRANTED
+    ) {
+      startVoiceInput()
+    } else {
+      statusLabel.text = "Ready. Grant microphone access in Theo Settings to speak immediately; typing still works."
+    }
+  }
+
   fun stopListening() {
     runCatching { speechRecognizer?.stopListening() }
   }

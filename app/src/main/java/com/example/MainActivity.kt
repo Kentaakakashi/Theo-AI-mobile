@@ -84,6 +84,14 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun requestTheoAssistantRole() {
+    if (isDefaultAssistant) {
+      runCatching {
+        startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+      }.onFailure {
+        TheoDiagnosticLogger.error("VOICE_ASSISTANT", "Could not open default assistant settings", it)
+      }
+      return
+    }
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
       val roleManager = getSystemService(RoleManager::class.java)
       if (roleManager?.isRoleAvailable(RoleManager.ROLE_ASSISTANT) == true) {

@@ -2,6 +2,10 @@ package com.example
 
 import android.os.Bundle
 import android.content.Intent
+import android.Manifest
+import android.app.role.RoleManager
+import android.content.pm.PackageManager
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -9,6 +13,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -47,12 +54,58 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 class MainActivity : ComponentActivity() {
 
-  private val viewModel: TheoViewModel by viewModels()
+  private val viewModel: TheoViewModel by lazy { TheoViewModel.getShared(application) }
   private val accountViewModel: AccountViewModel by viewModels()
+
+  private var isDefaultAssistant by mutableStateOf(false)
+  private var hasMicrophonePermission by mutableStateOf(false)
+
+  private val assistantRoleLauncher =
+    registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+      refreshAssistantCapabilities()
+    }
+
+  private val microphonePermissionLauncher =
+    registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      hasMicrophonePermission = granted
+    }
+
+  private fun refreshAssistantCapabilities() {
+    isDefaultAssistant = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+      getSystemService(RoleManager::class.java)?.let { roleManager ->
+        roleManager.isRoleAvailable(RoleManager.ROLE_ASSISTANT) &&
+          roleManager.isRoleHeld(RoleManager.ROLE_ASSISTANT)
+      } == true
+    } else false
+    hasMicrophonePermission = ContextCompat.checkSelfPermission(
+      this,
+      Manifest.permission.RECORD_AUDIO
+    ) == PackageManager.PERMISSION_GRANTED
+  }
+
+  private fun requestTheoAssistantRole() {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+      val roleManager = getSystemService(RoleManager::class.java)
+      if (roleManager?.isRoleAvailable(RoleManager.ROLE_ASSISTANT) == true) {
+        assistantRoleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT))
+        return
+      }
+    }
+    runCatching {
+      startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+    }.onFailure {
+      TheoDiagnosticLogger.error("VOICE_ASSISTANT", "Could not open default assistant settings", it)
+    }
+  }
+
+  private fun requestTheoMicrophonePermission() {
+    microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    refreshAssistantCapabilities()
     TheoDiagnosticLogger.initialize(applicationContext)
     TheoDiagnosticLogger.info("LIFECYCLE", "MainActivity onCreate", "savedInstanceState=${savedInstanceState != null}")
     val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -64,7 +117,13 @@ class MainActivity : ComponentActivity() {
       TheoTheme {
         val accountState by accountViewModel.uiState.collectAsState()
         if (!accountState.isConfigured || accountState.isReady) {
-          TheoMainContent(viewModel = viewModel)
+          TheoMainContent(
+            viewModel = viewModel,
+            isDefaultAssistant = isDefaultAssistant,
+            hasMicrophonePermission = hasMicrophonePermission,
+            onSetDefaultAssistant = ::requestTheoAssistantRole,
+            onRequestMicrophonePermission = ::requestTheoMicrophonePermission
+          )
         } else {
           AccountGateScreen(
             state = accountState,
@@ -83,13 +142,20 @@ class MainActivity : ComponentActivity() {
     super.onResume()
     TheoDiagnosticLogger.info("LIFECYCLE", "MainActivity onResume")
     viewModel.refreshScreenAutomationStatus()
+    refreshAssistantCapabilities()
   }
   override fun onPause() { TheoDiagnosticLogger.info("LIFECYCLE", "MainActivity onPause"); super.onPause() }
   override fun onDestroy() { TheoDiagnosticLogger.info("LIFECYCLE", "MainActivity onDestroy", "changingConfigurations=$isChangingConfigurations"); super.onDestroy() }
 }
 
 @Composable
-fun TheoMainContent(viewModel: TheoViewModel) {
+fun TheoMainContent(
+  viewModel: TheoViewModel,
+  isDefaultAssistant: Boolean,
+  hasMicrophonePermission: Boolean,
+  onSetDefaultAssistant: () -> Unit,
+  onRequestMicrophonePermission: () -> Unit
+) {
   val ambientBackdrop = rememberLayerBackdrop(onDraw = {
     val glowA = Offset(size.width * 0.88f, size.height * 0.18f)
     val glowB = Offset(size.width * 0.08f, size.height * 0.70f)
@@ -214,6 +280,10 @@ fun TheoMainContent(viewModel: TheoViewModel) {
 
           4 -> SettingsScreen(
             uiState = uiState,
+            isDefaultAssistant = isDefaultAssistant,
+            hasMicrophonePermission = hasMicrophonePermission,
+            onSetDefaultAssistant = onSetDefaultAssistant,
+            onRequestMicrophonePermission = onRequestMicrophonePermission,
             onSaveSettings = { model, anim, key, groqKey ->
               viewModel.updateSettings(model, anim, key, groqKey)
             },

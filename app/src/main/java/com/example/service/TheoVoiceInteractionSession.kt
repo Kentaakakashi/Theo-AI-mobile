@@ -1,11 +1,15 @@
 package com.example.service
 
 import android.app.Application
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.service.voice.VoiceInteractionSession
+import android.view.Gravity
+import android.view.WindowManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -75,16 +79,38 @@ class TheoVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
     sessionScope.launch { theoViewModel.messages.collect(panel::renderMessages) }
     sessionScope.launch { theoViewModel.uiState.collect(panel::renderState) }
     theoViewModel.refreshScreenAutomationStatus()
+    configureAssistantWindow()
     return panel
+  }
+
+  /**
+   * Android creates the VoiceInteractionSession dialog full-screen by default.
+   * Keep the system-owned window, but size it as a translucent bottom sheet so the
+   * user can still see the app they invoked Theo from.
+   */
+  private fun configureAssistantWindow() {
+    val window = getWindow()?.window ?: return
+    val panelHeight = (resources.displayMetrics.heightPixels * 0.62f).toInt().coerceAtLeast(1)
+    window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+    window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+    window.setGravity(Gravity.BOTTOM)
+    val params = window.attributes
+    params.width = WindowManager.LayoutParams.MATCH_PARENT
+    params.height = panelHeight
+    params.gravity = Gravity.BOTTOM
+    params.dimAmount = 0.14f
+    window.attributes = params
+    window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, panelHeight)
   }
 
   override fun onShow(args: Bundle?, showFlags: Int) {
     super.onShow(args, showFlags)
+    configureAssistantWindow()
     theoViewModel.refreshScreenAutomationStatus()
   }
 
   override fun onHide() {
-    assistantView?.stopListening()
+    assistantView?.pauseVoiceInput()
     super.onHide()
   }
 

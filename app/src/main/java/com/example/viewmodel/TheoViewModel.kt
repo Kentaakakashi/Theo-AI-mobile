@@ -92,7 +92,7 @@ class TheoViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun getShared(application: Application): TheoViewModel =
       sharedInstance ?: synchronized(this) {
-        sharedInstance ?: TheoViewModel(application.applicationContext as Application)
+        sharedInstance ?: TheoViewModel(application)
           .also { sharedInstance = it }
       }
   }
@@ -1772,6 +1772,9 @@ class TheoViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   override fun onCleared() {
+    synchronized(TheoViewModel::class.java) {
+      if (sharedInstance === this) sharedInstance = null
+    }
     if (com.example.service.TheoAutomationForegroundService.onStopRequested != null) {
       com.example.service.TheoAutomationForegroundService.onStopRequested = null
     }

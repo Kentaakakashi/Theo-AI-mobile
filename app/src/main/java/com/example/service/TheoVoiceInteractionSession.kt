@@ -74,6 +74,7 @@ class TheoVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
   override fun onShow(args: Bundle?, showFlags: Int) {
     super.onShow(args, showFlags)
     theoViewModel.refreshScreenAutomationStatus()
+    assistantView?.startVoiceInputForAssistantGesture()
   }
 
   override fun onHide() {

@@ -38,7 +38,8 @@ class TheoAssistantSessionView(
   private val onConfirmAction: (String) -> Unit,
   private val onDismissAction: () -> Unit,
   private val onSelectApp: (String) -> Unit,
-  private val onOpenTheo: () -> Unit
+  private val onOpenTheo: () -> Unit,
+  private val onCloseSession: () -> Unit
 ) : LinearLayout(context) {
 
   private val statusLabel = TextView(context)
@@ -53,6 +54,10 @@ class TheoAssistantSessionView(
   private val accountPanel = LinearLayout(context).apply {
     orientation = VERTICAL
     visibility = GONE
+  }
+  private val composer = LinearLayout(context).apply {
+    orientation = HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
   }
   private val input = EditText(context)
   private val micButton = TextView(context)
@@ -95,9 +100,8 @@ class TheoAssistantSessionView(
     titleGroup.addView(label("SYSTEM ASSISTANT", 9f, Color.rgb(150, 177, 211), true))
     header.addView(titleGroup, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
     val close = actionText("×", Color.rgb(205, 218, 238), Color.argb(24, 255, 255, 255)) {
-      onDismissAction()
-      // The session service owns finish(); this control is wired by the session.
-      (context as? SessionCloseHost)?.closeTheoSession()
+      stopListening()
+      onCloseSession()
     }
     header.addView(close, LayoutParams(dp(38), dp(38)))
     addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -119,16 +123,12 @@ class TheoAssistantSessionView(
     addView(actionPanel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     addView(accountPanel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-    val composer = LinearLayout(context).apply {
-      orientation = HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-      background = GradientDrawable().apply {
-        cornerRadius = dp(24).toFloat()
-        setColor(Color.argb(34, 255, 255, 255))
-        setStroke(dp(1), Color.argb(34, 220, 235, 255))
-      }
-      setPadding(dp(5), dp(4), dp(5), dp(4))
+    composer.background = GradientDrawable().apply {
+      cornerRadius = dp(24).toFloat()
+      setColor(Color.argb(34, 255, 255, 255))
+      setStroke(dp(1), Color.argb(34, 220, 235, 255))
     }
+    composer.setPadding(dp(5), dp(4), dp(5), dp(4))
     micButton.text = "🎙"
     micButton.textSize = 18f
     micButton.gravity = Gravity.CENTER
@@ -275,6 +275,7 @@ class TheoAssistantSessionView(
   fun showReady() {
     accountPanel.visibility = GONE
     transcriptScroll.visibility = VISIBLE
+    composer.visibility = VISIBLE
     actionPanel.visibility = GONE
     statusLabel.text = "Ready. Say what you need, or type below."
   }
@@ -292,6 +293,7 @@ class TheoAssistantSessionView(
   private fun setAccountGate(message: String, showButton: Boolean) {
     transcriptScroll.visibility = GONE
     actionPanel.visibility = GONE
+    composer.visibility = GONE
     accountPanel.visibility = VISIBLE
     accountPanel.removeAllViews()
     accountPanel.addView(label(message, 13f, Color.rgb(230, 238, 250), true))
@@ -420,8 +422,4 @@ class TheoAssistantSessionView(
 
   private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-  /** Optional callback bridge used only by the close affordance. */
-  interface SessionCloseHost {
-    fun closeTheoSession()
-  }
 }

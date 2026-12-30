@@ -38,9 +38,12 @@ the long-press power button by the device maker).
 - Screen assist data is not requested by this implementation. Although the service
   advertises assistant support, Theo does not currently read the foreground app's assist
   structure or screenshot from this session.
-- Tap-to-talk is user initiated. This does not implement an always-listening "Theo" wake
-  word. A real custom wake word needs a separate, opt-in hotword implementation and
-  device-level capability testing.
+- Tap-to-talk is user initiated and uses Android's installed speech-recognition provider
+  through `SpeechRecognizer`. Theo's declared RecognitionService endpoint currently
+  rejects standalone recognition requests rather than pretending to transcribe them;
+  the assistant panel's mic does not use that endpoint.
+- This does not implement an always-listening "Theo" wake word. A real custom wake word
+  needs a separate, opt-in hotword implementation and device-level capability testing.
 - The Android speech provider may process voice input according to that provider's own
   privacy behavior. Theo itself does not keep an idle microphone stream running.
 - On an account-configured install, the session checks that the signed-in account has

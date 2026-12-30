@@ -90,7 +90,7 @@ class TheoVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
    */
   private fun configureAssistantWindow() {
     val window = getWindow()?.window ?: return
-    val panelHeight = (resources.displayMetrics.heightPixels * 0.62f).toInt().coerceAtLeast(1)
+    val panelHeight = (application.resources.displayMetrics.heightPixels * 0.62f).toInt().coerceAtLeast(1)
     window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
     window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
     window.setGravity(Gravity.BOTTOM)
@@ -106,6 +106,10 @@ class TheoVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
   override fun onShow(args: Bundle?, showFlags: Int) {
     super.onShow(args, showFlags)
     configureAssistantWindow()
+    val account = accountViewModel.uiState.value
+    if (!account.isConfigured || account.isReady) {
+      assistantView?.startVoiceInputForAssistantGesture()
+    }
     theoViewModel.refreshScreenAutomationStatus()
   }
 

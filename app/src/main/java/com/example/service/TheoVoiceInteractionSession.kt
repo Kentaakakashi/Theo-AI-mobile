@@ -55,9 +55,16 @@ class TheoVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
     assistantView = panel
 
     sessionScope.launch {
+      var startedVoiceForInvocation = false
       accountViewModel.uiState.collect { state ->
         when {
-          !state.isConfigured || state.isReady -> panel.showReady()
+          !state.isConfigured || state.isReady -> {
+            panel.showReady()
+            if (!startedVoiceForInvocation) {
+              startedVoiceForInvocation = true
+              panel.startVoiceInputForAssistantGesture()
+            }
+          }
           state.isLoading -> panel.showAccountLoading()
           else -> panel.showAccountRequired(
             state.error ?: "Sign in and finish your Theo profile before using the system assistant."
@@ -74,7 +81,6 @@ class TheoVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
   override fun onShow(args: Bundle?, showFlags: Int) {
     super.onShow(args, showFlags)
     theoViewModel.refreshScreenAutomationStatus()
-    assistantView?.startVoiceInputForAssistantGesture()
   }
 
   override fun onHide() {

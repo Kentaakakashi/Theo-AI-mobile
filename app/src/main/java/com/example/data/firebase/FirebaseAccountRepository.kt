@@ -6,7 +6,8 @@ import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
@@ -54,19 +55,30 @@ class FirebaseAccountRepository private constructor(
         }
 
         val webClientId = context.getString(resourceId)
-        val googleOption = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(false)
-            .setServerClientId(webClientId)
-            .build()
+
+        // This screen is an explicit "Continue with Google" button, so use
+        // Google's dedicated button flow rather than the Credential Manager
+        // account bottom sheet. The button flow also handles accounts that
+        // have not previously authorized Theo and accounts needing reauth.
+        val googleOption = GetSignInWithGoogleOption.Builder(
+            serverClientId = webClientId
+        ).build()
 
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(googleOption)
             .build()
 
-        val result = CredentialManager.create(activity).getCredential(
-            context = activity,
-            request = request
-        )
+        val result = try {
+            CredentialManager.create(activity).getCredential(
+                context = activity,
+                request = request
+            )
+        } catch (error: NoCredentialException) {
+            throw IllegalStateException(
+                "Google couldn't return an account. Make sure a Google account is added to this phone and Google Play services is up to date, then try again.",
+                error
+            )
+        }
         val credential = result.credential
         check(
             credential is CustomCredential &&

@@ -568,8 +568,16 @@ class TheoAssistantSessionView(
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4_500)
         putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Theo")
       }
+      // Mark the request active before calling into the provider. The Android
+      // session may receive an initial onShow and an account-ready callback almost
+      // together; this guard prevents two startListening calls racing each other.
+      recognizerActive = true
+      updateMicButton()
+      statusLabel.text = "Starting microphone…"
       speechRecognizer?.startListening(intent)
     } catch (error: Exception) {
+      recognizerActive = false
+      updateMicButton()
       statusLabel.text = "Couldn't start voice input: ${error.localizedMessage ?: "speech provider error"}"
       TheoDiagnosticLogger.error("VOICE_ASSISTANT", "SpeechRecognizer could not start", error)
     }

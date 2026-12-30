@@ -11,11 +11,11 @@ internal object ActionIntentParser {
     // "Can you open Discord for me?" should be an app action, not a free-form chat prompt.
     val trimmed = raw
       .replace(
-        Regex("""^(?:hey\\s+)?(?:theo[, ]+)?(?:(?:can|could|would)\\s+you\\s+|(?:i want you to|i need you to)\\s+)?(?:please\\s+)?""", RegexOption.IGNORE_CASE),
+        Regex("""^(?:hey\s+)?(?:theo[, ]+)?(?:(?:can|could|would)\s+you\s+|(?:i want you to|i need you to)\s+)?(?:please\s+)?""", RegexOption.IGNORE_CASE),
         ""
       )
       .replace(
-        Regex("""\\s+(?:for me|please|now)(?:\\s+(?:for me|please|now))*$""", RegexOption.IGNORE_CASE),
+        Regex("""\s+(?:for me|please|now)(?:\s+(?:for me|please|now))*$""", RegexOption.IGNORE_CASE),
         ""
       )
       .trim()
@@ -59,30 +59,30 @@ internal object ActionIntentParser {
 
     // Screen inspection is a native Android action, not a prompt for the chat model to guess.
     if (Regex(
-        "^(?:please\\s+)?(?:what(?:'s| is)\\s+(?:on|in)\\s+(?:my\\s+)?(?:current\\s+)?screen|(?:look\\s+at|inspect|read|describe|analy[sz]e|check)\\s+(?:(?:my|the)\\s+)?(?:current\\s+)?screen|(?:can\\s+you\\s+)?see\\s+(?:my\\s+)?screen|what\\s+can\\s+you\\s+see\\s+on\\s+(?:my\\s+)?screen)$",
+        "^(?:please\s+)?(?:what(?:'s| is)\s+(?:on|in)\s+(?:my\s+)?(?:current\s+)?screen|(?:look\s+at|inspect|read|describe|analy[sz]e|check)\s+(?:(?:my|the)\s+)?(?:current\s+)?screen|(?:can\s+you\s+)?see\s+(?:my\s+)?screen|what\s+can\s+you\s+see\s+on\s+(?:my\s+)?screen)$",
         flags
       ).matches(trimmed)) return "inspect-screen"
 
     when {
-      match("^(please\\s+)?(open|launch)\\s+(the\\s+)?settings$") != null -> return "settings"
-      match("^(please\\s+)?(open|launch)\\s+(the\\s+)?camera$") != null ||
-        match("^(please\\s+)?take\\s+(a\\s+)?photo$") != null -> return "camera"
-      match("^(please\\s+)?(set|open)\\s+(an?\\s+)?alarm$") != null ||
-        match("^(please\\s+)?open\\s+(the\\s+)?clock$") != null -> return "clock"
-      match("^(please\\s+)?(?:(?:open|launch)\\s+(?:the\\s+)?)?(?:wi-?fi|wireless)(?:\\s+(?:settings|settings page))?$") != null -> return "wifi"
-      match("^(please\\s+)?(?:(?:open|launch|show|check|get)\\s+(?:the\\s+|my\\s+)?)?(?:battery\\s+(?:stats|statistics|settings)|battery and system diagnostics)$") != null -> return "battery"
-      match("^(please\\s+)?(?:open|launch|show)\\s+(?:the\\s+)?display(?:\\s+settings)?$") != null -> return "display"
+      match("^(please\s+)?(open|launch)\s+(the\s+)?settings$") != null -> return "settings"
+      match("^(please\s+)?(open|launch)\s+(the\s+)?camera$") != null ||
+        match("^(please\s+)?take\s+(a\s+)?photo$") != null -> return "camera"
+      match("^(please\s+)?(set|open)\s+(an?\s+)?alarm$") != null ||
+        match("^(please\s+)?open\s+(the\s+)?clock$") != null -> return "clock"
+      match("^(please\s+)?(?:(?:open|launch)\s+(?:the\s+)?)?(?:wi-?fi|wireless)(?:\s+(?:settings|settings page))?$") != null -> return "wifi"
+      match("^(please\s+)?(?:(?:open|launch|show|check|get)\s+(?:the\s+|my\s+)?)?(?:battery\s+(?:stats|statistics|settings)|battery and system diagnostics)$") != null -> return "battery"
+      match("^(please\s+)?(?:open|launch|show)\s+(?:the\s+)?display(?:\s+settings)?$") != null -> return "display"
     }
 
     // Use the app package observed before Theo was invoked; Android's recent-task
     // enumeration is restricted for ordinary apps, so this is recorded from user-visible
     // accessibility window transitions instead of pretending Termux/ADB is required.
     val lastApp = match(
-      """^(?:open|reopen|launch|switch back to|go back to|return to)\\s+(?:(?:the|my)\\s+)?(?:last|previous|most recent)\\s+app(?:\\s+(?:i was using|i used|you opened|from before))?$"""
+      """^(?:open|reopen|launch|switch back to|go back to|return to)\s+(?:(?:the|my)\s+)?(?:last|previous|most recent)\s+app(?:\s+(?:i was using|i used|you opened|from before))?$"""
     )
     if (lastApp != null) return "app:last app"
 
-    val order = match("^(?:please\\s+)?(?:order|buy|get\\s+me|place\\s+an\\s+order\\s+for|make\\s+(?:me\\s+)?an\\s+order\\s+for)\\s+(.+)$")
+    val order = match("^(?:please\s+)?(?:order|buy|get\s+me|place\s+an\s+order\s+for|make\s+(?:me\s+)?an\s+order\s+for)\s+(.+)$")
     if (order != null) {
       val query = cleanTarget(order.groupValues[1]).removePrefix("me ").trim()
       if (query.isNotBlank()) return "order:$query"
@@ -90,18 +90,18 @@ internal object ActionIntentParser {
 
     // Parse the app separately from the user's follow-up task. The live AI planner resolves
     // how to interact with each app from its current accessibility tree.
-    val compound = match("^(?:please\\s+)?(?:open|launch|start)\\s+(?:the\\s+)?(.+?)\\s+and\\s+(.+)$")
+    val compound = match("^(?:please\s+)?(?:open|launch|start)\s+(?:the\s+)?(.+?)\s+and\s+(.+)$")
     if (compound != null && isAutomationGoal(compound.groupValues[2])) {
       val app = cleanTarget(compound.groupValues[1])
       val task = compound.groupValues[2].trim()
       if (app.isNotBlank() && task.isNotBlank()) return "screen:app:$app|task:$task"
     }
 
-    val music = match("^(?:please\\s+)?(?:play|put\\s+on|listen\\s+to)\\s+(.+)$")
+    val music = match("^(?:please\s+)?(?:play|put\s+on|listen\s+to)\s+(.+)$")
     if (music != null) {
       val query = cleanTarget(music.groupValues[1])
-        .replace(Regex("^(?:the\\s+)?song\\s+", flags), "")
-        .replace(Regex("\\s+(?:please|now)$", flags), "")
+        .replace(Regex("^(?:the\s+)?song\s+", flags), "")
+        .replace(Regex("\s+(?:please|now)$", flags), "")
       if (query.isNotBlank() && query.lowercase() !in setOf("something", "a song", "some music", "music")) {
         return "music:$query"
       }
@@ -109,10 +109,10 @@ internal object ActionIntentParser {
     }
 
     // Requests against the already-open app use runtime UI discovery, not fixed buttons.
-    val onScreen = match("^(?:please\\s+)?(?:tap|click|press|scroll|swipe|type|enter|search|find|look for|check|view|show|read|navigate|send|message|post|publish|reply|compose|select|choose|delete|remove|share|upload|follow|unfollow)\\b.*$")
+    val onScreen = match("^(?:please\s+)?(?:tap|click|press|scroll|swipe|type|enter|search|find|look for|check|view|show|read|navigate|send|message|post|publish|reply|compose|select|choose|delete|remove|share|upload|follow|unfollow)\\b.*$")
     if (onScreen != null) return "screen:current|task:$trimmed"
 
-    val app = match("^(?:please\\s+)?(?:open|launch|start|run)\\s+(?:(?:the\\s+)?app\\s+(?:named\\s+|called\\s+)?|the\\s+)?(.+?)(?:\\s+app)?$")
+    val app = match("^(?:please\s+)?(?:open|launch|start|run)\s+(?:(?:the\s+)?app\s+(?:named\s+|called\s+)?|the\s+)?(.+?)(?:\s+app)?$")
       ?: return null
     val appName = cleanTarget(app.groupValues[1])
     if (appName.isBlank() || appName.lowercase() in setOf("settings", "camera", "clock", "alarm", "wifi", "wireless", "display", "battery")) return null
@@ -121,7 +121,7 @@ internal object ActionIntentParser {
 
   private fun isAutomationGoal(value: String): Boolean =
     Regex(
-      "^(?:play|put\\s+on|listen\\s+to|search|find|look\\s+for|check|view|show|read|tap|click|press|scroll|swipe|type|enter|send|message|post|publish|reply|compose|select|choose|navigate|go\\s+to|open|launch|delete|remove|share|upload|follow|unfollow)\\b",
+      "^(?:play|put\s+on|listen\s+to|search|find|look\s+for|check|view|show|read|tap|click|press|scroll|swipe|type|enter|send|message|post|publish|reply|compose|select|choose|navigate|go\s+to|open|launch|delete|remove|share|upload|follow|unfollow)\\b",
       RegexOption.IGNORE_CASE
     ).containsMatchIn(value.trim())
 
